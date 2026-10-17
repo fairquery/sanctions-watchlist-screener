@@ -1,5 +1,7 @@
 # Sanctions & Watchlist Screener (OFAC, EU, UK, UN)
 
+**Screens people and company names against the OFAC, EU, UK and UN sanctions lists (fresh from the official sources on every run) for $5 per 1,000 names.** You pay $0.005 per name that gets a screening row, and if no list can be downloaded nothing is charged. Example: re-screening 2,000 suppliers costs 2,000 × $0.005 = **$10.00**, plus Apify's $0.00005 Actor-start fee.
+
 **Fairquery** Apify Actor that screens **people and company names** against the main **public sanctions lists**, downloaded **fresh from the official sources on every run**: OFAC SDN and Consolidated (US), EU Consolidated Financial Sanctions, the UK Sanctions List (FCDO / OFSI), and the UN Security Council Consolidated List. Each name gets a `potential_match` / `no_match` status, a 0–100 fuzzy score, and the matching entries with aliases, programs, countries and dates of birth.
 
 > **Not a certified screening service.** This is automated fuzzy matching against public lists. It can return false positives and can miss true matches (transliterations, very short names, lists that fail to download). Review every potential match manually against the official source, and get legal advice before acting on results. It does not replace a regulated KYC/AML provider.
@@ -36,7 +38,7 @@ Lists are cached in memory for the run only and never stored. If a source is dow
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `names` | `string[]` | example | One name per line |
+| `names` | `string[]` | – (sample names are prefilled in the Console form) | One name per line |
 | `queries` | object[] | `[]` | `{name, id?, country?, dateOfBirth?, entityType?}` |
 | `lists` | `string[]` | all five | `OFAC_SDN`, `OFAC_CONS`, `EU`, `UK`, `UN` |
 | `minScore` | int | `85` | 60–100 |
@@ -78,11 +80,20 @@ Error rows (`type: "error"`, never charged): `INPUT_EMPTY`, `MAX_NAMES_EXCEEDED`
 
 ## Pricing
 
-Pay per event: **`name-screened`**, once per name that gets a screening row (match or no match). If no list can be downloaded, nothing is charged. See the pricing tab.
+| Event | Price | When |
+| --- | --- | --- |
+| `name-screened` | $0.005 | Each name that gets a screening row (`potential_match` or `no_match`) |
+| `apify-actor-start` | $0.00005 | Once per run, per GB of memory (Apify default event) |
+
+Error rows (`INPUT_EMPTY`, `MAX_NAMES_EXCEEDED`, `LISTS_UNAVAILABLE`) are **never charged**. If no list can be downloaded, nothing is charged.
+
+**Worked example:** a monthly re-screen of 2,000 counterparties in one run: 2,000 × $0.005 = **$10.00**, plus $0.00005 (512 MB counts as one start event). Put all names into one run: the per-name price is the same, but every run downloads the lists again and pays its own start fee.
+
+To cap spend, set a maximum cost per run in the run options; the Actor stops cleanly at the limit. `maxNames` caps how many names one run screens. Prices are from the Store pricing tab (October 2026).
 
 ## Memory / runtime
 
-Default **512 MB**. Downloading and indexing all five lists (about 30k entries, 100k+ names) takes roughly 10–40 s, depending on the government servers; after that screening runs at hundreds of names per second. Put all names into one run rather than one run per name.
+Default **512 MB**. Each run downloads and indexes all five lists (about 30k entries, 100k+ names) before screening. That usually takes 10–40 s and can take up to about 60 s when a government server is slow. After that, screening runs at hundreds of names per second. Put all names into one run rather than one run per name.
 
 ## MCP / Apify tools
 
@@ -113,13 +124,61 @@ APIFY_TOKEN=... node scripts/smoke-test.mjs --call   # real call
 
 Docker: the root `Dockerfile` builds the MCP server image (`docker build -t fairquery-sanctions-screener-mcp .`); it is also the Dockerfile for Glama. The Actor image is `.actor/Dockerfile`. `glama.json` lists `fairquery` as maintainer.
 
-## Local development
+## Works well after
 
-```bash
-npm install
-npx apify run      # input from storage/key_value_stores/default/INPUT.json
-npm test
-```
+- [Website Contact & Company Enricher](https://apify.com/fairquery/website-contact-company-enricher) or [Google Maps Scraper](https://apify.com/compass/crawler-google-places): screen the company names they return before you onboard a supplier, partner or marketplace seller.
+- Any CRM or ERP export of customers, vendors or payees: map name, country and date of birth into `queries` to cut false positives.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Run ends with only an `INPUT_EMPTY` row | No names in `names` or `queries`. The sample names in the Console form are prefill only and are not sent with API calls. |
+| `lists_unavailable` is not empty | An official source was down or slow. The other lists were still screened. Re-run later, or raise `listDownloadTimeoutSecs` (default 60 s per file). Per-list errors are in `RUN_SUMMARY`. |
+| `LISTS_UNAVAILABLE` error and nothing charged | No list could be downloaded at all (network or source outage). Retry later. |
+| Too many potential matches for common names | Add `country` and `dateOfBirth` per query, set `entityType`, raise `minScore` (default 85), or turn on `excludeNonMatchingCountry`. |
+| A known listed name was not matched | Try a lower `minScore` (60–80) and check the spelling or transliteration. Very short names and unusual transliterations can be missed; see the disclaimer. |
+| First minute of the run shows no results | This is expected: the lists are downloaded and indexed first (usually 10–40 s, up to about 60 s). |
+
+## FAQ
+
+**Is this a certified screening service?**
+
+No. It is automated fuzzy matching against public lists. Review every potential match against the official source, and use a regulated KYC/AML provider where the law requires one.
+
+**How fresh are the lists?**
+
+They are downloaded from OFAC, the European Commission, the UK FCDO and the UN on every run and kept in memory for that run only.
+
+**How long does a run take?**
+
+Usually 10–40 s (up to about 60 s) to load the lists, then hundreds of names per second.
+
+**How much does it cost?**
+
+$0.005 per screened name ($5 per 1,000), plus a $0.00005 start fee. Error rows are free, and nothing is charged if no list loads.
+
+**How do I limit spend?**
+
+Set a maximum cost per run in the run options and/or lower `maxNames`.
+
+**Can an AI agent call it?**
+
+Yes, through [Apify MCP](https://mcp.apify.com) with Actor `fairquery/sanctions-watchlist-screener`, or through the Fairquery MCP server (`npx -y @fairquery/agent-trust-mcp`, tool `sanctions_screen_names`).
+
+## Fairquery family
+
+Other Fairquery tools on the Apify Store. Each one returns structured rows with machine-readable error codes, and error rows are never charged:
+
+- [Email Validator for Agents (MX, Disposable, Typo)](https://apify.com/fairquery/email-validator-mx-disposable): syntax, MX, disposable, role and typo checks without sending mail; $2 per 1,000 emails
+- [Website Contact & Company Enricher](https://apify.com/fairquery/website-contact-company-enricher): domain in, public business emails, phones, socials and company details out; $4 per 1,000 domains
+- [Website Tech, SEO & llms.txt Check for Agents](https://apify.com/fairquery/website-tech-seo-ai-readiness): tech stack, SEO score, AI-crawler rules and llms.txt per site; $2 per 1,000 sites
+- [LLM Data Guard: PII & Secret Redactor](https://apify.com/fairquery/llm-data-guard-pii-secrets): redact PII and secrets before text reaches an LLM; $3 per 1,000 documents + $0.50 per 1,000 findings
+- [Dependency Vulnerability Check for Agents](https://apify.com/fairquery/osv-dependency-vulnerability-check): packages and lockfiles against OSV.dev; $0.90 per 1,000 packages + $2.80 per 1,000 vulnerabilities
+- [EDGAR Company Facts & Filings for Agents](https://apify.com/fairquery/edgar-company-facts-filings): SEC filings and XBRL facts by ticker, CIK or name; from $2 per 1,000 companies
+- **MCP server** [`@fairquery/agent-trust-mcp`](https://www.npmjs.com/package/@fairquery/agent-trust-mcp): one MCP server for Claude Desktop, Cursor and VS Code (`npx -y @fairquery/agent-trust-mcp`). It has 7 free tools that need no token, plus paid tools that call the PII, email, sanctions and OSV Actors with your own Apify token.
+
+All Fairquery Actors: https://apify.com/fairquery
 
 ## Kits & templates
 
@@ -136,4 +195,11 @@ Optional guides from Fairquery for wiring this Actor into agents and automations
 
 ## Links
 
+- Apify Store: https://apify.com/fairquery/sanctions-watchlist-screener
+- GitHub: https://github.com/fairquery/sanctions-watchlist-screener
+- Contact: fairquery@proton.me
 - License: MIT
+
+## Development
+
+Local development, tests and deployment notes are in [DEVELOPMENT.md](./DEVELOPMENT.md). The Apify Store README is [`.actor/README.md`](./.actor/README.md).
