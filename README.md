@@ -1,8 +1,8 @@
 # Sanctions & Watchlist Screener (OFAC, EU, UK, UN)
 
-**Screens people and company names against the OFAC, EU, UK and UN sanctions lists (fresh from the official sources on every run) for $5 per 1,000 names.** You pay $0.005 per name that gets a screening row, and if no list can be downloaded nothing is charged. Example: re-screening 2,000 suppliers costs 2,000 × $0.005 = **$10.00**, plus Apify's $0.00005 Actor-start fee.
+**Screens people and company names against the OFAC, EU, UK and UN sanctions lists (from the official sources, re-downloaded at least every 6 hours, with each list's publication date in every row) for $5 per 1,000 names.** You pay $0.005 per name that gets a screening row, and if no list can be downloaded nothing is charged. Example: re-screening 2,000 suppliers costs 2,000 × $0.005 = **$10.00**, plus Apify's $0.00005 Actor-start fee.
 
-**Fairquery** Apify Actor that screens **people and company names** against the main **public sanctions lists**, downloaded **fresh from the official sources on every run**: OFAC SDN and Consolidated (US), EU Consolidated Financial Sanctions, the UK Sanctions List (FCDO / OFSI), and the UN Security Council Consolidated List. Each name gets a `potential_match` / `no_match` status, a 0–100 fuzzy score, and the matching entries with aliases, programs, countries and dates of birth.
+**Fairquery** Apify Actor that screens **people and company names** against the main **public sanctions lists**, downloaded **from the official sources** (re-downloaded whenever the cached copy is older than 6 h, configurable 0–12 h): OFAC SDN and Consolidated (US), EU Consolidated Financial Sanctions, the UK Sanctions List (FCDO / OFSI), and the UN Security Council Consolidated List. Each name gets a `potential_match` / `no_match` status, a 0–100 fuzzy score, and the matching entries with aliases, programs, countries and dates of birth.
 
 > **Not a certified screening service.** This is automated fuzzy matching against public lists. It can return false positives and can miss true matches (transliterations, very short names, lists that fail to download). Review every potential match manually against the official source, and get legal advice before acting on results. It does not replace a regulated KYC/AML provider.
 
@@ -17,7 +17,7 @@ Use it when an agent or workflow needs to:
 
 ## Lists and sources
 
-| `lists` id | List | Source (downloaded each run) |
+| `lists` id | List | Source |
 | --- | --- | --- |
 | `OFAC_SDN` | OFAC Specially Designated Nationals | `sanctionslistservice.ofac.treas.gov` SDN.CSV + ALT.CSV + ADD.CSV |
 | `OFAC_CONS` | OFAC Consolidated (non-SDN: SSI, NS-MBS, FSE, …) | CONS_PRIM / CONS_ALT / CONS_ADD.CSV |
@@ -25,7 +25,7 @@ Use it when an agent or workflow needs to:
 | `UK` | UK Sanctions List (incl. OFSI asset-freeze targets) | `sanctionslist.fcdo.gov.uk` CSV |
 | `UN` | UN Security Council Consolidated List | `scsanctions.un.org` XML |
 
-Lists are cached in memory for the run only and never stored. If a source is down, the run continues with the other lists and every row reports it in `lists_unavailable`; per-list entry counts, download times and errors are in `RUN_SUMMARY`.
+**List freshness and cache.** Parsed lists are cached in a named key-value store in *your* Apify account (`fairquery-sanctions-list-cache`, about 1.6 MB) and reused only while they are younger than `listCacheMaxAgeHours` (default 6, max 12, measured from the download time). An older copy is never used: the list is downloaded again, and if that download fails the list is reported as unavailable rather than served stale. Set `listCacheMaxAgeHours` to 0 to download fresh on every run. Every result row carries `list_versions` with each list's `published_at` (the date stated by the source: OFAC file time, EU `fileGenerationDate`, UK Report Date, UN `dateGenerated`), `source_last_modified`, `fetched_at`, `from_cache` and `cache_age_secs`. Only your account's storage is used; no screened names are stored. If a source is down, the run continues with the other lists and every row reports it in `lists_unavailable`; per-list entry counts, download times and errors are in `RUN_SUMMARY`.
 
 ## Matching
 
@@ -87,13 +87,13 @@ Error rows (`type: "error"`, never charged): `INPUT_EMPTY`, `MAX_NAMES_EXCEEDED`
 
 Error rows (`INPUT_EMPTY`, `MAX_NAMES_EXCEEDED`, `LISTS_UNAVAILABLE`) are **never charged**. If no list can be downloaded, nothing is charged.
 
-**Worked example:** a monthly re-screen of 2,000 counterparties in one run: 2,000 × $0.005 = **$10.00**, plus $0.00005 (512 MB counts as one start event). Put all names into one run: the per-name price is the same, but every run downloads the lists again and pays its own start fee.
+**Worked example:** a monthly re-screen of 2,000 counterparties in one run: 2,000 × $0.005 = **$10.00**, plus $0.00005 (512 MB counts as one start event). Put all names into one run: the per-name price is the same, but every run pays its own start fee.
 
 To cap spend, set a maximum cost per run in the run options; the Actor stops cleanly at the limit. `maxNames` caps how many names one run screens. Prices are from the Store pricing tab (October 2026).
 
 ## Memory / runtime
 
-Default **512 MB**. Each run downloads and indexes all five lists (about 30k entries, 100k+ names) before screening. That usually takes 10–40 s and can take up to about 60 s when a government server is slow. After that, screening runs at hundreds of names per second. Put all names into one run rather than one run per name.
+Default and maximum **512 MB**. Each run loads and indexes all five lists (about 33k entries, 100k+ names) before screening: about 1–5 s from a fresh cache, or 10–40 s (up to about 60 s when a government server is slow) when the lists are downloaded again. After that, screening runs at hundreds of names per second. Put all names into one run rather than one run per name.
 
 ## MCP / Apify tools
 
@@ -138,7 +138,7 @@ Docker: the root `Dockerfile` builds the MCP server image (`docker build -t fair
 | `LISTS_UNAVAILABLE` error and nothing charged | No list could be downloaded at all (network or source outage). Retry later. |
 | Too many potential matches for common names | Add `country` and `dateOfBirth` per query, set `entityType`, raise `minScore` (default 85), or turn on `excludeNonMatchingCountry`. |
 | A known listed name was not matched | Try a lower `minScore` (60–80) and check the spelling or transliteration. Very short names and unusual transliterations can be missed; see the disclaimer. |
-| First minute of the run shows no results | This is expected: the lists are downloaded and indexed first (usually 10–40 s, up to about 60 s). |
+| First minute of the run shows no results | This is expected when the cache is older than the window: the lists are downloaded and indexed first (usually 10–40 s, up to about 60 s). |
 
 ## FAQ
 
@@ -148,7 +148,7 @@ No. It is automated fuzzy matching against public lists. Review every potential 
 
 **How fresh are the lists?**
 
-They are downloaded from OFAC, the European Commission, the UK FCDO and the UN on every run and kept in memory for that run only.
+They come from OFAC, the European Commission, the UK FCDO and the UN. A run reuses a copy cached in your account only if it was downloaded less than `listCacheMaxAgeHours` ago (default 6 h, max 12 h); otherwise it downloads them again. Each row's `list_versions` shows the publication date and download time of every list used.
 
 **How long does a run take?**
 
@@ -191,7 +191,7 @@ Optional guides from Fairquery for wiring this Actor into agents and automations
 
 ## Disclaimer
 
-**Not a certified screening service.** Results come from automated fuzzy matching against public lists downloaded at run time and are provided as is, without warranty. They may be incomplete, out of date or wrong. Always confirm potential matches with the official publication of the relevant authority (OFAC, European Commission, UK FCDO/OFSI, UN Security Council) and take legal advice before making compliance decisions. Data comes from public government sources; Fairquery is not affiliated with any of them.
+**Not a certified screening service.** Results come from automated fuzzy matching against public lists downloaded from the official sources (at run time or from a cache no older than the freshness window) and are provided as is, without warranty. They may be incomplete, out of date or wrong. Always confirm potential matches with the official publication of the relevant authority (OFAC, European Commission, UK FCDO/OFSI, UN Security Council) and take legal advice before making compliance decisions. Data comes from public government sources; Fairquery is not affiliated with any of them.
 
 ## Links
 

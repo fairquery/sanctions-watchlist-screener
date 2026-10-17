@@ -62,6 +62,25 @@ export const LIST_META: Record<ListId, { name: string; authority: string; urls: 
 
 const UA = 'FairqueryBot/1.0 (+https://apify.com/fairquery; sanctions screening)';
 
+/** Publication info of a downloaded list, as stated by the source. */
+export interface ListVersion {
+    /** Publication/generation date stated inside the file (EU fileGenerationDate, UK Report Date, UN dateGenerated) or, for OFAC, the file's Last-Modified time. */
+    published_at: string | null;
+    /** HTTP Last-Modified header of the main list file (null if the server sent none). */
+    source_last_modified: string | null;
+}
+export interface LoadedList {
+    entries: Entry[];
+    version: ListVersion;
+}
+
+const isoOrNull = (s: string | null | undefined): string | null => {
+    if (!s) return null;
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const lastModified = (res: Response) => isoOrNull(res.headers.get('last-modified'));
+
 async function get(url: string, timeoutMs: number): Promise<Response> {
     let last: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -85,13 +104,18 @@ async function get(url: string, timeoutMs: number): Promise<Response> {
     throw new Error(`${url.split('?')[0]}: ${last instanceof Error ? last.message : String(last)}`);
 }
 
-const getText = async (url: string, t: number) => (await get(url, t)).text();
+const getTextLm = async (url: string, t: number) => {
+    const res = await get(url, t);
+    return { text: await res.text(), lm: lastModified(res) };
+};
 const nul = (s: string | undefined) => (s && s.trim() !== '-0-' ? s.trim() : '');
 const uniq = (a: string[]) => [...new Set(a.map((x) => x.trim()).filter(Boolean))];
 
 // ---------- OFAC (SDN / Consolidated CSV, no header) ----------
-async function loadOfac(list: 'OFAC_SDN' | 'OFAC_CONS', t: number): Promise<Entry[]> {
-    const [prim, alt, add] = await Promise.all(LIST_META[list].urls.map((u) => getText(u, t)));
+async function loadOfac(list: 'OFAC_SDN' | 'OFAC_CONS', t: number): Promise<LoadedList> {
+    const files = await Promise.all(LIST_META[list].urls.map(async (u) => getTextLm(u, t)));
+    const [prim, alt, add] = files.map((f) => f.text);
+    const { lm } = files[0];
     const opts = { relax_column_count: true, relax_quotes: true, skip_empty_lines: true } as const;
     const byId = new Map<string, Entry>();
     for (const r of parseSync(prim, opts) as string[][]) {
@@ -138,13 +162,13 @@ async function loadOfac(list: 'OFAC_SDN' | 'OFAC_CONS', t: number): Promise<Entr
         const c = nul(r[4]);
         if (e && c && !e.countries.includes(c)) e.countries.push(c);
     }
-    return [...byId.values()];
+    return { entries: [...byId.values()], version: { published_at: lm, source_last_modified: lm } };
 }
 
 // ---------- EU (CSV 1.1, ';' delimited, one row per name/address/birth/citizenship combination) ----------
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-async function loadEu(t: number): Promise<Entry[]> {
+async function loadEu(t: number): Promise<LoadedList> {
     let res: Response | null = null;
     const errors: string[] = [];
     for (const u of LIST_META.EU.urls) {
@@ -156,6 +180,8 @@ async function loadEu(t: number): Promise<Entry[]> {
         }
     }
     if (!res) throw new Error(errors.join(' | '));
+    const lm = lastModified(res);
+    let generated: string | null = null;
     const parser = Readable.fromWeb(res.body as unknown as WebReadableStream).pipe(
         parse({ delimiter: ';', relax_column_count: true, relax_quotes: true, skip_empty_lines: true, bom: true }),
     );
@@ -179,6 +205,7 @@ async function loadEu(t: number): Promise<Entry[]> {
         }
         const id = col(r, 'Entity_LogicalId');
         if (!id) continue;
+        if (!generated) generated = col(r, 'fileGenerationDate') || null;
         let e = byId.get(id);
         if (!e) {
             const code = col(r, 'Entity_SubjectType_ClassificationCode', 'Entity_SubjectType').toLowerCase();
@@ -208,12 +235,17 @@ async function loadEu(t: number): Promise<Entry[]> {
         const bd = col(r, 'BirthDate_BirthDate') || col(r, 'BirthDate_Year');
         if (bd && !e.dob.includes(bd)) e.dob.push(bd);
     }
-    return [...byId.values()].filter((e) => e.name);
+    return {
+        entries: [...byId.values()].filter((e) => e.name),
+        version: { published_at: euDate(generated), source_last_modified: lm },
+    };
 }
 
 // ---------- UK Sanctions List (CSV, first line "Report Date", one row per name variation) ----------
-async function loadUk(t: number): Promise<Entry[]> {
+async function loadUk(t: number): Promise<LoadedList> {
     const res = await get(LIST_META.UK.urls[0], t);
+    const lm = lastModified(res);
+    let reportDate: string | null = null;
     const parser = Readable.fromWeb(res.body as unknown as WebReadableStream).pipe(
         parse({ relax_column_count: true, relax_quotes: true, skip_empty_lines: true, bom: true }),
     );
@@ -225,6 +257,10 @@ async function loadUk(t: number): Promise<Entry[]> {
     const byId = new Map<string, Entry>();
     for await (const r of parser as AsyncIterable<string[]>) {
         if (!idx) {
+            if (!reportDate) {
+                const m = r.join(',').match(/Report Date:\s*([^,]+)/i);
+                if (m) reportDate = m[1].trim();
+            }
             if (!r.some((c) => key(c) === 'uniqueid')) continue; // skip "Report Date" preamble
             idx = {};
             r.forEach((h, i) => {
@@ -289,7 +325,40 @@ async function loadUk(t: number): Promise<Entry[]> {
             if (!e.dob.includes(d)) e.dob.push(d);
     }
     for (const e of byId.values()) if (!e.name && e.aliases.length) e.name = e.aliases.shift()!;
-    return [...byId.values()].filter((e) => e.name);
+    return {
+        entries: [...byId.values()].filter((e) => e.name),
+        version: { published_at: ukDate(reportDate), source_last_modified: lm },
+    };
+}
+
+/** EU fileGenerationDate is "dd/mm/yyyy" (sometimes ISO); returns "yyyy-mm-dd" or the ISO timestamp. */
+export function euDate(s: string | null): string | null {
+    if (!s) return null;
+    const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return isoOrNull(s) ?? s;
+}
+
+const MONTHS: Record<string, string> = {
+    jan: '01',
+    feb: '02',
+    mar: '03',
+    apr: '04',
+    may: '05',
+    jun: '06',
+    jul: '07',
+    aug: '08',
+    sep: '09',
+    oct: '10',
+    nov: '11',
+    dec: '12',
+};
+/** "16-Oct-2026" -> "2026-10-16" (date only, as published). */
+export function ukDate(s: string | null): string | null {
+    if (!s) return null;
+    const m = s.match(/^(\d{1,2})[-\s]([A-Za-z]{3})[A-Za-z]*[-\s](\d{4})$/);
+    if (!m || !MONTHS[m[2].toLowerCase()]) return s;
+    return `${m[3]}-${MONTHS[m[2].toLowerCase()]}-${m[1].padStart(2, '0')}`;
 }
 
 // ---------- UN (XML) ----------
@@ -297,8 +366,9 @@ const arr = <T>(x: T | T[] | undefined): T[] => (x === undefined || x === null ?
 type Obj = Record<string, unknown>;
 const str = (x: unknown) => (x === undefined || x === null ? '' : String(x).trim());
 
-async function loadUn(t: number): Promise<Entry[]> {
-    const xml = await getText(LIST_META.UN.urls[0], t);
+async function loadUn(t: number): Promise<LoadedList> {
+    const { text: xml, lm } = await getTextLm(LIST_META.UN.urls[0], t);
+    const gen = xml.slice(0, 4000).match(/dateGenerated="([^"]+)"/);
     const doc = new XMLParser({ ignoreAttributes: true, parseTagValue: false }).parse(xml) as Obj;
     const root = (doc.CONSOLIDATED_LIST ?? {}) as Obj;
     const out: Entry[] = [];
@@ -335,10 +405,17 @@ async function loadUn(t: number): Promise<Entry[]> {
     };
     for (const n of arr(((root.INDIVIDUALS ?? {}) as Obj).INDIVIDUAL as Obj[])) conv(n, 'individual');
     for (const n of arr(((root.ENTITIES ?? {}) as Obj).ENTITY as Obj[])) conv(n, 'entity');
-    return out;
+    return {
+        entries: out,
+        version: { published_at: isoOrNull(gen?.[1]) ?? gen?.[1] ?? null, source_last_modified: lm },
+    };
 }
 
 export async function loadList(id: ListId, timeoutMs: number): Promise<Entry[]> {
+    return (await loadListWithVersion(id, timeoutMs)).entries;
+}
+
+export async function loadListWithVersion(id: ListId, timeoutMs: number): Promise<LoadedList> {
     switch (id) {
         case 'OFAC_SDN':
         case 'OFAC_CONS':

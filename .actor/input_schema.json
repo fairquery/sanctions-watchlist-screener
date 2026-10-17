@@ -10,7 +10,11 @@
             "type": "array",
             "editor": "stringList",
             "description": "People or organisations to screen, one per line.",
-            "prefill": ["Vladimir Putin", "Banco Nacional de Cuba", "Jane Example Smith"]
+            "prefill": [
+                "Vladimir Putin",
+                "Banco Nacional de Cuba",
+                "Jane Example Smith"
+            ]
         },
         "queries": {
             "title": "Detailed queries",
@@ -24,8 +28,30 @@
             "type": "array",
             "editor": "select",
             "description": "Which official lists to screen against. Default: all five.",
-            "items": { "type": "string", "enum": ["OFAC_SDN", "OFAC_CONS", "EU", "UK", "UN"], "enumTitles": ["OFAC SDN (US)", "OFAC Consolidated non-SDN (US)", "EU Consolidated Financial Sanctions", "UK Sanctions List (FCDO/OFSI)", "UN Security Council Consolidated"] },
-            "default": ["OFAC_SDN", "OFAC_CONS", "EU", "UK", "UN"]
+            "items": {
+                "type": "string",
+                "enum": [
+                    "OFAC_SDN",
+                    "OFAC_CONS",
+                    "EU",
+                    "UK",
+                    "UN"
+                ],
+                "enumTitles": [
+                    "OFAC SDN (US)",
+                    "OFAC Consolidated non-SDN (US)",
+                    "EU Consolidated Financial Sanctions",
+                    "UK Sanctions List (FCDO/OFSI)",
+                    "UN Security Council Consolidated"
+                ]
+            },
+            "default": [
+                "OFAC_SDN",
+                "OFAC_CONS",
+                "EU",
+                "UK",
+                "UN"
+            ]
         },
         "minScore": {
             "title": "Minimum match score (0-100)",
@@ -48,8 +74,16 @@
             "type": "string",
             "editor": "select",
             "description": "Default for all names; a query's own entityType wins.",
-            "enum": ["any", "individual", "entity"],
-            "enumTitles": ["Any", "Individuals only", "Organisations, vessels, aircraft"],
+            "enum": [
+                "any",
+                "individual",
+                "entity"
+            ],
+            "enumTitles": [
+                "Any",
+                "Individuals only",
+                "Organisations, vessels, aircraft"
+            ],
             "default": "any"
         },
         "country": {
@@ -79,6 +113,14 @@
             "default": 60,
             "minimum": 20,
             "maximum": 600
+        },
+        "listCacheMaxAgeHours": {
+            "title": "List cache freshness window (hours)",
+            "type": "integer",
+            "description": "Reuse lists downloaded by an earlier run of this Actor in your account (named key-value store 'fairquery-sanctions-list-cache') if they were downloaded from the official source less than this many hours ago. Older cached lists are never used; they are downloaded again. 0 = always download fresh. Every result row reports each list's publication date, download time and cache age in list_versions.",
+            "default": 6,
+            "minimum": 0,
+            "maximum": 12
         },
         "maxNames": {
             "title": "Max names",

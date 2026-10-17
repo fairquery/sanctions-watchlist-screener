@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { countryMatches, countryTerms } from '../src/countries.js';
-import { loadList } from '../src/lists.js';
+import { CACHE_FORMAT, decode, encode, isFresh } from '../src/cache.js';
+import { euDate, loadList, loadListWithVersion, ukDate } from '../src/lists.js';
 import { NameIndex, nameScore, tokens, yearsOf } from '../src/match.js';
 
 const s = (a: string, b: string) => nameScore(tokens(a), tokens(b));
@@ -112,5 +113,85 @@ describe('list parsers (mocked downloads)', () => {
             dob: ['01 Jan 1970'],
             countries: ['Iran'],
         });
+    });
+});
+
+describe('list publication dates', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const stub = (body: string, lm?: string) =>
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => new Response(body, { status: 200, headers: lm ? { 'last-modified': lm } : undefined })),
+        );
+    it('EU: fileGenerationDate + Last-Modified', async () => {
+        stub(
+            'fileGenerationDate;Entity_LogicalId;NameAlias_WholeName;Entity_SubjectType_ClassificationCode\n2026-10-15T10:00:00;13;Foo Bar;person\n',
+            'Thu, 15 Oct 2026 10:20:14 GMT',
+        );
+        const r = await loadListWithVersion('EU', 5000);
+        expect(r.version).toEqual({
+            published_at: '2026-10-15T10:00:00.000Z',
+            source_last_modified: '2026-10-15T10:20:14.000Z',
+        });
+    });
+    it('UK: Report Date', async () => {
+        stub(
+            'Report Date: 16-Oct-2026\nLast Updated,Unique ID,Name 6,Name type,Designation Type\n01/01/2026,X1,ACME,Primary Name,Entity\n',
+        );
+        const r = await loadListWithVersion('UK', 5000);
+        expect(r.version.published_at).toBe('2026-10-16');
+        expect(ukDate('6-Oct-2026')).toBe('2026-10-06');
+        expect(euDate('15/10/2026')).toBe('2026-10-15');
+    });
+    it('UN: dateGenerated', async () => {
+        stub(
+            '<?xml version="1.0"?><CONSOLIDATED_LIST dateGenerated="2026-10-16T23:00:03.331Z"><ENTITIES><ENTITY><FIRST_NAME>ACME</FIRST_NAME></ENTITY></ENTITIES></CONSOLIDATED_LIST>',
+            'Fri, 16 Oct 2026 23:02:08 GMT',
+        );
+        const r = await loadListWithVersion('UN', 5000);
+        expect(r.version.published_at).toBe('2026-10-16T23:00:03.331Z');
+        expect(r.entries).toHaveLength(1);
+    });
+    it('OFAC: Last-Modified', async () => {
+        stub('306,"BANCO NACIONAL DE CUBA",-0- ,"CUBA"\n', 'Thu, 15 Oct 2026 16:34:34 GMT');
+        const r = await loadListWithVersion('OFAC_SDN', 5000);
+        expect(r.version.published_at).toBe('2026-10-15T16:34:34.000Z');
+    });
+});
+
+describe('list cache freshness', () => {
+    const now = Date.parse('2026-10-17T12:00:00Z');
+    const h = 3600_000;
+    it('accepts lists younger than the window only', () => {
+        const c = (at: string) => ({ format: CACHE_FORMAT, fetched_at: at });
+        expect(isFresh(c('2026-10-17T07:00:00Z'), 6 * h, now)).toBe(true);
+        expect(isFresh(c('2026-10-17T05:59:59Z'), 6 * h, now)).toBe(false);
+        expect(isFresh(c('2026-10-17T11:59:00Z'), 0, now)).toBe(false);
+        expect(isFresh(c('2026-10-17T14:00:00Z'), 6 * h, now)).toBe(false); // from the future
+        expect(isFresh(c('garbage'), 6 * h, now)).toBe(false);
+        expect(isFresh({ format: CACHE_FORMAT + 1, fetched_at: '2026-10-17T11:00:00Z' }, 6 * h, now)).toBe(false);
+    });
+    it('round-trips through gzip', () => {
+        const c = {
+            format: CACHE_FORMAT,
+            list: 'UN' as const,
+            fetched_at: '2026-10-17T11:00:00Z',
+            version: { published_at: '2026-10-16', source_last_modified: null },
+            entries: [
+                {
+                    list: 'UN' as const,
+                    id: '1',
+                    type: 'entity' as const,
+                    name: 'ACME',
+                    aliases: [],
+                    programs: [],
+                    countries: [],
+                    dob: [],
+                    listed_on: null,
+                    source_url: 'x',
+                },
+            ],
+        };
+        expect(decode(encode(c))).toEqual(c);
     });
 });
