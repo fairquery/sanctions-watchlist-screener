@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { countryMatches, countryTerms } from '../src/countries.js';
-import { CACHE_FORMAT, decode, encode, isFresh } from '../src/cache.js';
+import { CACHE_FORMAT, decode, encode, isFresh, metaKeyOf, metaOf } from '../src/cache.js';
 import { euDate, loadList, loadListWithVersion, ukDate } from '../src/lists.js';
 import { NameIndex, nameScore, tokens, yearsOf } from '../src/match.js';
 
@@ -193,5 +193,16 @@ describe('list cache freshness', () => {
             ],
         };
         expect(decode(encode(c))).toEqual(c);
+    });
+    it('meta record summarises a cached list without its entries', () => {
+        const c = {
+            format: CACHE_FORMAT,
+            list: 'EU' as const,
+            fetched_at: '2026-10-17T11:00:00Z',
+            version: { published_at: '2026-10-16T08:00:00Z', source_last_modified: 'Fri, 16 Oct 2026 08:00:00 GMT' },
+            entries: [],
+        };
+        expect(metaKeyOf('EU')).toBe(`meta-EU-v${CACHE_FORMAT}`);
+        expect(metaOf(c, 1234)).toEqual({ format: CACHE_FORMAT, list: 'EU', fetched_at: '2026-10-17T11:00:00Z', version: c.version, entries: 0, bytes: 1234 });
     });
 });

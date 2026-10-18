@@ -36,6 +36,21 @@ async function openStore(): Promise<Store | null> {
 }
 
 const keyOf = (list: ListId) => `list-${list}-v${CACHE_FORMAT}`;
+/** Small JSON record written next to each cached list so status tools can read freshness without the list itself. */
+export const metaKeyOf = (list: ListId) => `meta-${list}-v${CACHE_FORMAT}`;
+
+export interface CacheMeta {
+    format: number;
+    list: ListId;
+    fetched_at: string;
+    version: ListVersion;
+    entries: number;
+    bytes: number;
+}
+
+export function metaOf(c: CachedList, bytes: number): CacheMeta {
+    return { format: c.format, list: c.list, fetched_at: c.fetched_at, version: c.version, entries: c.entries.length, bytes };
+}
 
 /** Pure freshness check, exported for tests. */
 export function isFresh(c: Pick<CachedList, 'format' | 'fetched_at'>, maxAgeMs: number, now = Date.now()): boolean {
@@ -69,7 +84,10 @@ export async function writeCache(c: CachedList): Promise<void> {
     const s = await openStore();
     if (!s) return;
     try {
-        await s.setValue(keyOf(c.list), encode(c), { contentType: 'application/gzip' });
+        const buf = encode(c);
+        await s.setValue(keyOf(c.list), buf, { contentType: 'application/gzip' });
+        // Written after the list, so a meta record never announces a list that is not stored yet.
+        await s.setValue(metaKeyOf(c.list), metaOf(c, buf.length));
     } catch (e) {
         log.warning(`List cache write failed for ${c.list}: ${e instanceof Error ? e.message : String(e)}`);
     }
