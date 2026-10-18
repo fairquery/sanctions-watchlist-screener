@@ -24,7 +24,12 @@ const SOURCES = [
     { id: 'UN', name: 'UN Security Council Consolidated List', authority: 'United Nations Security Council', url: 'https://scsanctions.un.org/resources/xml/en/consolidated.xml' },
 ];
 
-const server = new McpServer({ name: 'fairquery-sanctions-screener', version: '1.1.0' });
+const INSTRUCTIONS = [
+    'Fairquery Sanctions Screener: fuzzy name screening against OFAC SDN, OFAC Consolidated, EU, UK and UN lists. Not a certified compliance decision.',
+    'screen_names is the only tool that screens and the only paid one (Apify Actor run with your APIFY_TOKEN; put all names in one call). list_sources (free, local) says which lists and authorities are covered. list_cache_status (free, read-only, needs APIFY_TOKEN) says how fresh the lists cached in your Apify account are, and so whether the next screen_names run reuses them (~2-5 s) or downloads them again (~10-40 s). There is no separate refresh tool: the next screen_names run downloads again any list cached more than 6 hours ago.',
+].join(' ');
+
+const server = new McpServer({ name: 'fairquery-sanctions-screener', version: '1.1.1' }, { instructions: INSTRUCTIONS });
 
 server.registerTool(
     'screen_names',
@@ -100,7 +105,7 @@ server.registerTool(
         description: [
             'WHAT: Static list of the official sanctions lists screen_names checks (id, name, issuing authority, download URL), the 0-100 score scale and the legal disclaimer.',
             'WHEN TO USE: to choose the lists parameter for screen_names, cite sources in a report, or explain coverage.',
-            'WHEN NOT TO USE: to screen a name - use screen_names. Does not download lists or report list freshness.',
+            'WHEN NOT TO USE: to screen a name - use screen_names. For how fresh the cached lists are, list_cache_status (free). Does not download lists.',
             'COST: free; local, no network, no APIFY_TOKEN. (screen_names is paid per name.)',
             'RETURNS: sources[].id is the value for screen_names lists; score_scale explains minScore.',
             'PARAMETERS: None; the result is static and cannot be filtered.',
