@@ -2,7 +2,8 @@
 
 ## 1.1.0 - 2026-10-18
 - New free tool `list_cache_status`: per list, whether a parsed copy is cached in your Apify account (store `fairquery-sanctions-list-cache`), when it was downloaded, the source publication date, entry count, and whether the next screen_names run reuses or re-downloads it. GET-only Apify API reads; needs APIFY_TOKEN, starts no run, charges no event.
-- Reads small `meta-<LIST>-v1` records when present, otherwise the cached list record itself. The current Actor build writes no meta records, so this fallback is what runs today.
+- Reads small `meta-<LIST>-v1` records when present, otherwise the cached list record itself (fallback for caches written by older Actor builds).
+- Actor: `writeCache` now also writes the small `meta-<LIST>-v1` JSON record (format, list, fetched_at, version, entries, bytes) after each cached list; unit test added. Deployed in Actor build 0.1.13 on 2026-10-18; lists cached before that are read through the fallback until they are re-downloaded.
 - screen_names WHEN NOT TO USE points to list_cache_status. Smoke test covers the new tool offline against a mocked Apify API; CI runs the offline MCP smoke test.
 
 ## 1.0.5 - 2026-10-18
