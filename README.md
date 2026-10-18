@@ -201,7 +201,7 @@ Optional guides from Fairquery for wiring this Actor into agents and automations
 
 - Apify Store: https://apify.com/fairquery/sanctions-watchlist-screener
 - GitHub: https://github.com/fairquery/sanctions-watchlist-screener
-- Contact: fairquery@proton.me
+- Contact: info@getfairquery.com
 - License: MIT
 
 ## Development

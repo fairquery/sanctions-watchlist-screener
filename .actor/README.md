@@ -174,8 +174,8 @@ Optional guides from Fairquery for wiring this Actor into agents and automations
 ## Data handling, security and support
 
 - **Data retention:** Each run keeps its own storages in your Apify account under your Apify plan's retention. The downloaded public lists (no screened names) are cached in the named store `fairquery-sanctions-list-cache` in your account until you delete it. Screened names are matched in memory, and the Actor is designed not to send them to any third party. You can delete run storages and named stores at any time in Apify Console or through the API. Fairquery's code sends nothing to Fairquery. Details per tool: https://getfairquery.com/security/
-- **Security reports:** email fairquery@proton.me or use private vulnerability reporting on the GitHub repository (process and response targets: https://getfairquery.com/security/#report).
-- **Support:** the Issues tab on this page, a GitHub issue, or fairquery@proton.me. We aim to reply within 3 business days (a target, not an SLA).
+- **Security reports:** email info@getfairquery.com or use private vulnerability reporting on the GitHub repository (process and response targets: https://getfairquery.com/security/#report).
+- **Support:** the Issues tab on this page, a GitHub issue, or info@getfairquery.com. We aim to reply within 3 business days (a target, not an SLA).
 - **Changes and procurement:** release notes are in the GitHub repository's releases and changelog. Limits, versioning, third parties and other procurement answers: https://getfairquery.com/trust/
 
 ## Disclaimer
@@ -187,5 +187,5 @@ Optional guides from Fairquery for wiring this Actor into agents and automations
 - Guide: [How to screen names against OFAC, EU, UK and UN sanctions lists with an API](https://getfairquery.com/posts/how-to-screen-names-ofac-eu-uk-un-sanctions-api/)
 - Apify Store: https://apify.com/fairquery/sanctions-watchlist-screener
 - GitHub: https://github.com/fairquery/sanctions-watchlist-screener
-- Contact: fairquery@proton.me
+- Contact: info@getfairquery.com
 - License: MIT
