@@ -176,7 +176,7 @@ Optional guides from Fairquery for wiring this Actor into agents and automations
 
 ## Links
 
-- Guide: [How to screen names against OFAC, EU, UK and UN sanctions lists with an API](https://fairquery.github.io/posts/how-to-screen-names-ofac-eu-uk-un-sanctions-api/)
+- Guide: [How to screen names against OFAC, EU, UK and UN sanctions lists with an API](https://getfairquery.com/posts/how-to-screen-names-ofac-eu-uk-un-sanctions-api/)
 - Apify Store: https://apify.com/fairquery/sanctions-watchlist-screener
 - GitHub: https://github.com/fairquery/sanctions-watchlist-screener
 - Contact: fairquery@proton.me
