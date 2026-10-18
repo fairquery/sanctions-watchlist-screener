@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
  * Fairquery stdio MCP server for Apify Actor fairquery/sanctions-watchlist-screener.
- * Tools: screen_names (runs the Actor, needs APIFY_TOKEN) and list_sources (free, local).
+ * Tools: screen_names (runs the Actor, needs APIFY_TOKEN), list_sources (free, local) and
+ * list_cache_status (free, read-only Apify API reads of the list cache in the caller's account).
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
-import { callActorTool, ok, READ_ONLY_LOCAL, READ_ONLY_REMOTE } from './common.js';
+import { CacheStatusError, cacheStatus } from './cache-status.js';
+import { callActorTool, fail, getToken, ok, READ_ONLY_LOCAL, READ_ONLY_REMOTE, TOKEN_MISSING } from './common.js';
 
 const ACTOR_ID = 'fairquery~sanctions-watchlist-screener';
 const DISCLAIMER =
@@ -22,7 +24,7 @@ const SOURCES = [
     { id: 'UN', name: 'UN Security Council Consolidated List', authority: 'United Nations Security Council', url: 'https://scsanctions.un.org/resources/xml/en/consolidated.xml' },
 ];
 
-const server = new McpServer({ name: 'fairquery-sanctions-screener', version: '1.0.5' });
+const server = new McpServer({ name: 'fairquery-sanctions-screener', version: '1.1.0' });
 
 server.registerTool(
     'screen_names',
@@ -31,7 +33,7 @@ server.registerTool(
         description: [
             'WHAT: Fuzzy-match people or organisation names against the OFAC SDN, OFAC Consolidated (non-SDN), EU, UK and UN sanctions lists, from the official sources (cached in your Apify account for at most 6 h, otherwise re-downloaded; each row reports list publication dates). Order-, case- and diacritics-insensitive; optional country and date-of-birth filters per name.',
             'WHEN TO USE: KYC/KYB onboarding, vendor or counterparty checks, bulk re-screening of customer lists. Put all names into one call (lists are downloaded once per run).',
-            'WHEN NOT TO USE: to see which lists/authorities are covered or to cite sources, call list_sources (free). Not a PEP or adverse-media check (see LIMITS).',
+            'WHEN NOT TO USE: to see which lists/authorities are covered or to cite sources, call list_sources (free); to see how fresh the cached lists are, list_cache_status (free). Not a PEP or adverse-media check (see LIMITS).',
             'COST: paid. Runs Apify Actor fairquery/sanctions-watchlist-screener with your APIFY_TOKEN; pay-per-event "name-screened": $0.003 per name that gets a screening row, match or no match, plus a $0.007 start fee per call (one run); nothing is charged per name if no list could be loaded, and error rows are free. 200 names in one call ~ $0.61. Lists load in ~2-5 s from a cache in your Apify account (at most 6 h old) or ~10-40 s when re-downloaded, then hundreds of names/s.',
             'RETURNS: one type="screening" row per name (status potential_match | no_match; matches[] best first, each with list, entry id, score, country_match and dob_match) or free type="error" rows (code, message).',
             'EXAMPLE: {"queries":[{"name":"Banco Nacional de Cuba","entityType":"entity"}],"minScore":90} -> one screening row, status potential_match with OFAC_SDN matches.',
@@ -113,6 +115,47 @@ server.registerTool(
         annotations: { title: 'List sources', ...READ_ONLY_LOCAL },
     },
     async () => ok({ sources: SOURCES, score_scale: '0-100 fuzzy name similarity (Jaro-Winkler token coverage, order- and diacritics-insensitive); default threshold 85', disclaimer: DISCLAIMER }),
+);
+
+server.registerTool(
+    'list_cache_status',
+    {
+        title: 'Show sanctions list cache freshness (free)',
+        description: [
+            'WHAT: Show, per list (OFAC_SDN, OFAC_CONS, EU, UK, UN), whether a parsed copy is cached in your Apify account, when it was downloaded from the official source, the source publication date, entry count, and whether the next screen_names run will reuse it or re-download it.',
+            'WHEN TO USE: before a large or time-critical screen_names batch (to know whether lists load in ~2-5 s or 10-40 s), or to state in a report how current the screened lists were.',
+            'WHEN NOT TO USE: to screen names (screen_names, paid) or to list covered sources and their URLs (list_sources, free, no token). Does not refresh the cache; the next screen_names run does that.',
+            'BEHAVIOR: GET requests to the Apify API only (your user, the key-value store "fairquery-sanctions-list-cache", one small record per list); never writes. Typically <1 s; up to ~3 s when the Actor has not yet written per-list meta records and the cached lists themselves (~1.6 MB gzip in total) are read instead.',
+            'COST: free; needs your APIFY_TOKEN (the cache lives in your account) but starts no Actor run and charges no event.',
+            'RETURNS: one status object; lists[] in the order above plus fresh / stale / missing summaries and a next_run sentence; Errors: APIFY_TOKEN_MISSING, APIFY_TOKEN_INVALID, APIFY_API_FAILED (retryable).',
+            'PARAMETERS: maxAgeHours sets the freshness window used for fresh (default 6, the window screen_names runs use; the Actor never accepts more than 12). A list is fresh only if it was downloaded at most maxAgeHours ago and is non-empty; stale lists are never used for screening, they are re-downloaded. store_found=false means no screen_names run has cached anything in this account yet, so all five lists are missing. read_from says whether a small meta record or the cached list itself was read.',
+            'EXAMPLE: {} -> {"store_found":true,"lists":[{"list":"OFAC_SDN","cached":true,"fresh":false,"fetched_at":"2026-10-17T19:15:36Z","age_hours":21.27,"published_at":"2026-10-15T16:34:34Z","entries":19457,...},...],"stale":["OFAC_SDN","OFAC_CONS","EU","UK","UN"],"next_run":"OFAC_SDN, ... would be re-downloaded ..."}',
+        ].join('\n'),
+        inputSchema: {
+            maxAgeHours: z.number().min(0).max(12).optional().describe('Optional number 0-12, default 6 (the freshness window screen_names uses). 0 reports every cached list as stale. Example: 6'),
+        },
+        outputSchema: {
+            store_found: z.boolean().describe('false = no cache in this Apify account yet'),
+            store_id: z.string().nullable(),
+            cache_max_age_hours: z.number(),
+            lists: z.array(z.record(z.unknown())).describe('Per list: list, cached, fresh, fetched_at, age_hours, published_at, source_last_modified, entries, bytes, read_from'),
+            fresh: z.array(z.string()),
+            stale: z.array(z.string()),
+            missing: z.array(z.string()),
+            next_run: z.string().describe('What the next screen_names run will do with each list'),
+        },
+        annotations: { title: 'Show sanctions list cache freshness (free)', ...READ_ONLY_REMOTE },
+    },
+    async ({ maxAgeHours }) => {
+        const token = getToken();
+        if (!token) return TOKEN_MISSING();
+        try {
+            return ok(await cacheStatus(token, maxAgeHours ?? 6));
+        } catch (e) {
+            if (e instanceof CacheStatusError) return fail(e.code, e.message);
+            return fail('APIFY_API_FAILED', `${e instanceof Error ? e.message : String(e)} (retryable)`);
+        }
+    },
 );
 
 server.connect(new StdioServerTransport()).catch((err: unknown) => {

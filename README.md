@@ -105,12 +105,13 @@ Call from agents via [Apify MCP](https://mcp.apify.com) with Actor `fairquery/sa
 
 ## Local stdio MCP server
 
-The [`mcp/`](./mcp) folder is a stdio MCP server (TypeScript, `@modelcontextprotocol/sdk`) with two tools, both with annotations and output schemas:
+The [`mcp/`](./mcp) folder is a stdio MCP server (TypeScript, `@modelcontextprotocol/sdk`) with three tools, all with annotations and output schemas:
 
 | Tool | What it does | Cost |
 | --- | --- | --- |
 | `screen_names` | Runs this Actor and returns the rows | Needs `APIFY_TOKEN`, billed per name |
 | `list_sources` | Lists covered lists, source URLs, score scale, disclaimer | Free, local, no token |
+| `list_cache_status` | Per list (OFAC SDN/Consolidated, EU, UK, UN): whether a parsed copy is cached in your Apify account, its age, source publication date, entry count, and whether the next `screen_names` run reuses or re-downloads it | Free, needs `APIFY_TOKEN` (GET-only reads of your own key-value store; starts no run) |
 
 ```bash
 cd mcp && npm install && npm run build
@@ -179,7 +180,7 @@ Other Fairquery tools on the Apify Store. Each one returns structured rows with 
 - [Company Jobs Feed: Greenhouse, Lever & Ashby](https://apify.com/fairquery/company-jobs-feed): live jobs from employers' own ATS boards with age and repost signals; $0.99 per 1,000 jobs + $0.0005 per board
 - [Competitor Change Tracker: Pricing, Terms, Careers & Changelog](https://apify.com/fairquery/competitor-change-tracker): watch competitors' public pricing, terms, careers and changelog pages for real changes with plain-English summaries and webhook alerts; $0.00049 per page checked + $0.0049 per change
 - [AI Exposure Scanner: Public Secrets, Files & AI-Crawler Policy](https://apify.com/fairquery/ai-exposure-scanner): passive, scored scan of your own domains and public GitHub repos for leaked secrets (masked), exposed files, AI-crawler policy, security headers and SPF/DMARC; $0.039 per domain + $0.0039 per repo + $0.0019 per finding
-- **MCP server** [`@fairquery/agent-trust-mcp`](https://www.npmjs.com/package/@fairquery/agent-trust-mcp): one MCP server for Claude Desktop, Cursor and VS Code (`npx -y @fairquery/agent-trust-mcp`). It has 7 free tools that need no token, plus paid tools that call the PII, email, sanctions and OSV Actors with your own Apify token.
+- **MCP server** [`@fairquery/agent-trust-mcp`](https://www.npmjs.com/package/@fairquery/agent-trust-mcp): one MCP server for Claude Desktop, Cursor and VS Code (`npx -y @fairquery/agent-trust-mcp`). It has 8 free tools that need no token, plus paid tools that call the PII, email, sanctions and OSV Actors with your own Apify token.
 
 All Fairquery Actors: https://apify.com/fairquery
 
