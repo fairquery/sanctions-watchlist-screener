@@ -9,7 +9,7 @@
     "dependencies": {
         "apify": "^3.7.0",
         "csv-parse": "^7.0.3",
-        "fast-xml-parser": "^5.2.0"
+        "fast-xml-parser": "^5.12.1"
     },
     "devDependencies": {
         "@apify/eslint-config": "^2.0.0",
@@ -35,6 +35,6 @@
     "author": "Fairquery",
     "license": "MIT",
     "overrides": {
-        "basic-ftp": "^6.2.3"
+        "basic-ftp": "^6.2.6"
     }
 }
